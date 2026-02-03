@@ -13,6 +13,7 @@
   "author": "dhanushkumaramk",
   "license": "ISC",
   "dependencies": {
+    "@upstash/redis": "^1.36.2",
     "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "dotenv": "^17.2.3",
