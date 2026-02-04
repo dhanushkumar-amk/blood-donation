@@ -32,8 +32,9 @@ export const protect = async (req, res, next) => {
     // Verify token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // Add user id to request object
+    // Add user id and role to request object
     req.userId = decoded.userId;
+    req.userRole = decoded.role || 'donor';
 
     next();
   } catch (error) {
@@ -43,4 +44,17 @@ export const protect = async (req, res, next) => {
       message: 'Invalid or expired token. Please login again.'
     });
   }
+};
+
+// Authorize roles
+export const authorize = (...roles) => {
+  return (req, res, next) => {
+    if (!roles.includes(req.userRole)) {
+      return res.status(403).json({
+        success: false,
+        message: `Role (${req.userRole}) is not authorized to access this route`
+      });
+    }
+    next();
+  };
 };

@@ -1,10 +1,16 @@
 import pool from '../config/db.js';
 import { setCache, getCache, deleteCache } from '../config/redis.js';
+import { calculateDistance, getCompatibleDonors } from '../utils/compatibility.js';
+import { sendEmail } from '../utils/emailService.js';
 
 // @desc    Create new blood request
 // @route   POST /api/requests
 // @access  Private
+// @desc    Create new blood request (SOS)
+// @route   POST /api/requests
+// @access  Private
 export const createRequest = async (req, res) => {
+  const client = await pool.connect();
   try {
     const {
       blood_group,
@@ -13,19 +19,23 @@ export const createRequest = async (req, res) => {
       hospital_address,
       city,
       state,
-      urgency,
+      latitude,
+      longitude,
+      urgency, // 'critical', 'urgent', 'routine'
       contact_number,
       additional_info
     } = req.body;
 
     const userId = req.userId;
 
-    // Insert blood request into database
-    const result = await pool.query(
+    await client.query('BEGIN');
+
+    // 1. Insert blood request into database
+    const result = await client.query(
       `INSERT INTO blood_requests
        (user_id, blood_group, units_needed, hospital_name, hospital_address,
-        city, state, urgency, contact_number, additional_info, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active')
+        city, state, latitude, longitude, urgency, contact_number, additional_info, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active')
        RETURNING *`,
       [
         userId,
@@ -35,7 +45,9 @@ export const createRequest = async (req, res) => {
         hospital_address,
         city,
         state,
-        urgency || 'normal',
+        latitude || null,
+        longitude || null,
+        urgency || 'routine',
         contact_number,
         additional_info || null
       ]
@@ -43,24 +55,90 @@ export const createRequest = async (req, res) => {
 
     const request = result.rows[0];
 
-    // Clear relevant caches
+    // 2. Auto-generate donation slots (Next 2 hours, 30 min intervals)
+    const slotDuration = 30 * 60 * 1000; // 30 mins
+    const now = new Date();
+
+    for (let i = 0; i < 4; i++) {
+      const startTime = new Date(now.getTime() + (i * slotDuration));
+      const endTime = new Date(startTime.getTime() + slotDuration);
+
+      await client.query(
+        `INSERT INTO donation_slots (request_id, start_time, end_time, max_capacity)
+         VALUES ($1, $2, $3, $4)`,
+        [request.id, startTime, endTime, 5]
+      );
+    }
+
+    await client.query('COMMIT');
+
+    // 3. Clear relevant caches
     await deleteCache('requests:all');
     await deleteCache(`requests:blood_group:${blood_group}`);
     await deleteCache(`requests:city:${city.toLowerCase()}`);
 
+    // 4. Trigger Matching & Notifications (Async)
+    try {
+      const compatibleTypes = getCompatibleDonors(blood_group);
+
+      // Find eligible donors nearby (PostgreSQL query)
+      const matchedDonors = await pool.query(
+        `SELECT id, name, email, latitude, longitude
+         FROM users
+         WHERE role = 'donor' AND is_donor = true
+         AND blood_group = ANY($1)
+         AND id != $2`,
+        [compatibleTypes, userId]
+      );
+
+      // Filter by distance (10km) if location is available
+      const nearbyDonors = matchedDonors.rows.filter(donor => {
+        if (!latitude || !longitude || !donor.latitude || !donor.longitude) return true; // Notify all if location missing
+        const distance = calculateDistance(latitude, longitude, donor.latitude, donor.longitude);
+        return distance <= 10;
+      });
+
+      // Create notifications and send Emails
+      for (const donor of nearbyDonors) {
+        // 1. In-app notification
+        await pool.query(
+          `INSERT INTO notifications (user_id, title, message, type)
+           VALUES ($1, $2, $3, $4)`,
+          [
+            donor.id,
+            `URGENT: ${blood_group} Needed!`,
+            `${hospital_name} needs ${units_needed} units of ${blood_group}. Urgency: ${urgency.toUpperCase()}`,
+            'sos_alert'
+          ]
+        );
+
+        // 2. Email alert
+        const emailSubject = `🚨 URGENT: Blood Needed at ${hospital_name}`;
+        const emailText = `Hello ${donor.name},\n\nA critical blood request has been raised near you. ${hospital_name} needs ${units_needed} units of ${blood_group} blood. Since you are a compatible donor, your help could save a life!\n\nHospital: ${hospital_name}\nAddress: ${hospital_address}\nUrgency: ${urgency.toUpperCase()}\n\nPlease check the app to book a donation slot.`;
+
+        // Send email (we don't await so it doesn't slow down the response)
+        sendEmail(donor.email, emailSubject, emailText);
+      }
+    } catch (matchError) {
+      console.error('Matching/Notification error:', matchError.message);
+    }
+
     res.status(201).json({
       success: true,
-      message: 'Blood request created successfully',
+      message: 'Blood request created. Relevant donors are being notified.',
       data: {
         request
       }
     });
   } catch (error) {
+    if (client) await client.query('ROLLBACK');
     console.error('Create request error:', error.message);
     res.status(500).json({
       success: false,
       message: 'Server error. Please try again later.'
     });
+  } finally {
+    if (client) client.release();
   }
 };
 

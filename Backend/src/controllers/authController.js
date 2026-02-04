@@ -5,8 +5,8 @@ import { isValidEmail, isValidPassword, isValidPhone, isValidBloodGroup } from '
 import { setCache, getCache, deleteCache, incrementCounter, setExpiration } from '../config/redis.js';
 
 // Generate JWT Token
-const generateToken = (userId) => {
-  return jwt.sign({ userId }, process.env.JWT_SECRET, {
+const generateToken = (userId, role) => {
+  return jwt.sign({ userId, role }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d'
   });
 };
@@ -24,10 +24,15 @@ export const register = async (req, res) => {
       blood_group,
       date_of_birth,
       gender,
+      weight,
       address,
       city,
       state,
       pincode,
+      latitude,
+      longitude,
+      role, // 'donor' or 'hospital'
+      license_number, // for hospitals
       is_donor,
       is_recipient
     } = req.body;
@@ -37,6 +42,18 @@ export const register = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'Please provide name, email, and password'
+      });
+    }
+
+    // Role validation
+    const validRoles = ['donor', 'hospital', 'admin'];
+    const userRole = role && validRoles.includes(role) ? role : 'donor';
+
+    // Hospital validation
+    if (userRole === 'hospital' && !license_number) {
+      return res.status(400).json({
+        success: false,
+        message: 'License number is required for hospitals'
       });
     }
 
@@ -90,9 +107,10 @@ export const register = async (req, res) => {
     const result = await pool.query(
       `INSERT INTO users (
         name, email, password, phone, blood_group, date_of_birth,
-        gender, address, city, state, pincode, is_donor, is_recipient
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-      RETURNING id, name, email, phone, blood_group, city, state, is_donor, is_recipient, created_at`,
+        gender, weight, address, city, state, pincode,
+        latitude, longitude, role, license_number, is_donor, is_recipient
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+      RETURNING id, name, email, phone, blood_group, city, state, role, reward_points, created_at`,
       [
         name,
         email,
@@ -101,26 +119,31 @@ export const register = async (req, res) => {
         blood_group || null,
         date_of_birth || null,
         gender || null,
+        weight || null,
         address || null,
         city || null,
         state || null,
         pincode || null,
-        is_donor || false,
+        latitude || null,
+        longitude || null,
+        userRole,
+        license_number || null,
+        is_donor || (userRole === 'donor'), // Default to donor if role is donor
         is_recipient || false
       ]
     );
 
     const user = result.rows[0];
 
-    // Generate token
-    const token = generateToken(user.id);
+    // Generate token with role
+    const token = generateToken(user.id, user.role);
 
     // Cache user profile for 1 hour (3600 seconds)
     await setCache(`user:profile:${user.id}`, user, 3600);
 
     res.status(201).json({
       success: true,
-      message: 'User registered successfully',
+      message: `${userRole.charAt(0).toUpperCase() + userRole.slice(1)} registered successfully`,
       data: {
         user,
         token
@@ -196,8 +219,8 @@ export const login = async (req, res) => {
     // Login successful - reset rate limit
     await deleteCache(rateLimitKey);
 
-    // Generate token
-    const token = generateToken(user.id);
+    // Generate token with role
+    const token = generateToken(user.id, user.role);
 
     // Remove password from response
     delete user.password;
@@ -244,7 +267,10 @@ export const getProfile = async (req, res) => {
 
     // If not in cache, get from database
     const result = await pool.query(
-      'SELECT id, name, email, phone, blood_group, date_of_birth, gender, address, city, state, pincode, is_donor, is_recipient, created_at, updated_at FROM users WHERE id = $1',
+      `SELECT id, name, email, phone, blood_group, date_of_birth, gender,
+       weight, address, city, state, pincode, latitude, longitude,
+       role, reward_points, is_verified, license_number, is_donor, is_recipient,
+       created_at, updated_at FROM users WHERE id = $1`,
       [req.userId]
     );
 
@@ -311,5 +337,32 @@ export const logout = async (req, res) => {
       success: false,
       message: 'Server error. Please try again later.'
     });
+  }
+};
+
+// @desc    Get donor reward points
+// @route   GET /api/auth/rewards
+// @access  Private (Donor)
+export const getRewardStatus = async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT reward_points, name FROM users WHERE id = $1',
+      [req.userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        reward_points: result.rows[0].reward_points || 0,
+        tier: (result.rows[0].reward_points || 0) > 100 ? 'Hero' : 'Regular'
+      }
+    });
+  } catch (error) {
+    console.error('Get rewards error:', error.message);
+    res.status(500).json({ success: false, message: 'Server error' });
   }
 };

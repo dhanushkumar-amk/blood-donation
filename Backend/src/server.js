@@ -8,6 +8,9 @@ import authRoutes from './routes/authRoutes.js';
 import requestRoutes from './routes/requestRoutes.js';
 import donorRoutes from './routes/donorRoutes.js';
 import volunteerRoutes from './routes/volunteerRoutes.js';
+import donationRoutes from './routes/donationRoutes.js';
+import stockRoutes from './routes/stockRoutes.js';
+import bookingRoutes from './routes/bookingRoutes.js';
 
 
 
@@ -30,7 +33,7 @@ app.use(express.urlencoded({ extended: true }));
 app.get('/', (req, res) => {
   res.json({
     message: 'Blood Donation API is running!',
-    version: '1.0.0',
+    version: '2.0.0',
     status: 'active'
   });
 });
@@ -48,6 +51,9 @@ app.use('/api/auth', authRoutes);
 app.use('/api/requests', requestRoutes);
 app.use('/api/donors', donorRoutes);
 app.use('/api/volunteers', volunteerRoutes);
+app.use('/api/donations', donationRoutes);
+app.use('/api/stock', stockRoutes);
+app.use('/api/bookings', bookingRoutes);
 
 
 // Error handling middleware
