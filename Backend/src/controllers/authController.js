@@ -82,8 +82,8 @@ export const register = async (req, res) => {
       });
     }
 
-    // Hash password
-    const salt = await bcrypt.genSalt(10);
+    // Hash password (using 8 rounds for faster performance while still secure)
+    const salt = await bcrypt.genSalt(8);
     const hashedPassword = await bcrypt.hash(password, salt);
 
     // Insert new user
@@ -150,22 +150,25 @@ export const login = async (req, res) => {
       });
     }
 
-    // Rate limiting: 5 attempts per 15 minutes per email
+    // Rate limiting: 5 attempts per 15 minutes per email (skip if Redis unavailable)
     const rateLimitKey = `login:attempts:${email}`;
     const attempts = await incrementCounter(rateLimitKey);
 
-    // Set expiration on first attempt
-    if (attempts === 1) {
-      await setExpiration(rateLimitKey, 900); // 15 minutes
-    }
+    // Only enforce rate limiting if Redis is working
+    if (attempts !== null) {
+      // Set expiration on first attempt
+      if (attempts === 1) {
+        await setExpiration(rateLimitKey, 900); // 15 minutes
+      }
 
-    // Check if rate limit exceeded
-    if (attempts > 5) {
-      return res.status(429).json({
-        success: false,
-        message: 'Too many login attempts. Please try again in 15 minutes.',
-        remainingTime: '15 minutes'
-      });
+      // Check if rate limit exceeded
+      if (attempts > 5) {
+        return res.status(429).json({
+          success: false,
+          message: 'Too many login attempts. Please try again in 15 minutes.',
+          remainingTime: '15 minutes'
+        });
+      }
     }
 
     // Check if user exists

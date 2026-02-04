@@ -36,14 +36,31 @@ export const getRedis = () => {
   return redis;
 };
 
-// Redis helper functions
+// Redis helper functions with timeout protection
+
+// Helper function to add timeout to Redis operations
+const withTimeout = async (promise, timeoutMs = 2000) => {
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('Redis operation timeout')), timeoutMs)
+  );
+
+  try {
+    return await Promise.race([promise, timeout]);
+  } catch (error) {
+    console.error('Redis operation failed:', error.message);
+    return null;
+  }
+};
 
 // Set value with expiration (in seconds)
 export const setCache = async (key, value, expirationSeconds = 3600) => {
   if (!redis) return null;
   try {
-    await redis.set(key, JSON.stringify(value), { ex: expirationSeconds });
-    return true;
+    const result = await withTimeout(
+      redis.set(key, JSON.stringify(value), { ex: expirationSeconds }),
+      1000 // 1 second timeout
+    );
+    return result !== null;
   } catch (error) {
     console.error('Redis set error:', error.message);
     return false;
@@ -54,8 +71,20 @@ export const setCache = async (key, value, expirationSeconds = 3600) => {
 export const getCache = async (key) => {
   if (!redis) return null;
   try {
-    const value = await redis.get(key);
-    return value ? JSON.parse(value) : null;
+    const value = await withTimeout(
+      redis.get(key),
+      1000 // 1 second timeout
+    );
+
+    if (!value) return null;
+
+    // Safely parse JSON
+    try {
+      return JSON.parse(value);
+    } catch (parseError) {
+      console.error('Redis JSON parse error for key:', key);
+      return null;
+    }
   } catch (error) {
     console.error('Redis get error:', error.message);
     return null;
@@ -66,7 +95,7 @@ export const getCache = async (key) => {
 export const deleteCache = async (key) => {
   if (!redis) return null;
   try {
-    await redis.del(key);
+    await withTimeout(redis.del(key), 500);
     return true;
   } catch (error) {
     console.error('Redis delete error:', error.message);
@@ -78,7 +107,7 @@ export const deleteCache = async (key) => {
 export const existsCache = async (key) => {
   if (!redis) return false;
   try {
-    const exists = await redis.exists(key);
+    const exists = await withTimeout(redis.exists(key), 500);
     return exists === 1;
   } catch (error) {
     console.error('Redis exists error:', error.message);
@@ -90,7 +119,7 @@ export const existsCache = async (key) => {
 export const setPermanent = async (key, value) => {
   if (!redis) return null;
   try {
-    await redis.set(key, JSON.stringify(value));
+    await withTimeout(redis.set(key, JSON.stringify(value)), 1000);
     return true;
   } catch (error) {
     console.error('Redis set permanent error:', error.message);
@@ -102,7 +131,7 @@ export const setPermanent = async (key, value) => {
 export const incrementCounter = async (key) => {
   if (!redis) return null;
   try {
-    const count = await redis.incr(key);
+    const count = await withTimeout(redis.incr(key), 500);
     return count;
   } catch (error) {
     console.error('Redis increment error:', error.message);
@@ -114,7 +143,7 @@ export const incrementCounter = async (key) => {
 export const setExpiration = async (key, seconds) => {
   if (!redis) return null;
   try {
-    await redis.expire(key, seconds);
+    await withTimeout(redis.expire(key, seconds), 500);
     return true;
   } catch (error) {
     console.error('Redis expire error:', error.message);

@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { connectDB, initDB } from './config/db.js';
 import { connectRedis } from './config/redis.js';
 import authRoutes from './routes/authRoutes.js';
+import requestRoutes from './routes/requestRoutes.js';
 
 
 
@@ -42,13 +43,13 @@ app.get('/health', (req, res) => {
 
 // API Routes
 app.use('/api/auth', authRoutes);
-// app.use('/api/users', userRoutes);
-// app.use('/api/requests', requestRoutes);
+app.use('/api/requests', requestRoutes);
 
 
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.error('Error:', err.message);
+  console.error('Stack:', err.stack); // Add stack trace
   res.status(err.status || 500).json({
     error: err.message || 'Internal Server Error'
   });

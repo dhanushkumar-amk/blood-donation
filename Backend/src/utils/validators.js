@@ -18,8 +18,10 @@ export const isValidPhone = (phone) => {
 
 // Validate blood group
 export const isValidBloodGroup = (bloodGroup) => {
+  if (!bloodGroup) return false;
+  const normalized = bloodGroup.toString().toUpperCase().trim();
   const validGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-  return validGroups.includes(bloodGroup);
+  return validGroups.includes(normalized);
 };
 
 // Validate pincode (Indian format)

@@ -5,13 +5,36 @@ dotenv.config();
 
 const { Pool } = pg;
 
-// Create a connection pool to Neon PostgreSQL
+// Optimize connection string - use direct connection for better performance
+let connectionString = process.env.DATABASE_URL;
+
+// Remove -pooler suffix for faster direct connection
+if (connectionString && connectionString.includes('-pooler')) {
+  connectionString = connectionString.replace('-pooler', '');
+  console.log('⚡ Using direct database connection for better performance');
+}
+
+// Create a connection pool to Neon PostgreSQL with optimized settings
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: connectionString,
   ssl: {
     rejectUnauthorized: false
-  }
+  },
+  // Performance optimizations
+  max: 10,                    // Reduced for direct connection
+  min: 1,                     // Minimum connections
+  idleTimeoutMillis: 30000,   // Close idle clients after 30 seconds
+  connectionTimeoutMillis: 3000, // Faster timeout
+  query_timeout: 10000,       // Query timeout after 10 seconds
+  statement_timeout: 10000    // Statement timeout after 10 seconds
 });
+
+// Pool error handling (only for critical errors)
+pool.on('error', (err) => {
+  console.error('❌ Database pool error:', err.message);
+});
+
+
 
 // Test database connection
 export const connectDB = async () => {
