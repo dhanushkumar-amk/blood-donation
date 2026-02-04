@@ -119,3 +119,32 @@ export const getMyBookings = async (req, res) => {
     res.status(500).json({ success: false, message: 'Server error' });
   }
 };
+
+// @desc    Get pending verifications for a hospital
+// @route   GET /api/bookings/pending-verification
+// @access  Private (Hospital Only)
+export const getPendingVerifications = async (req, res) => {
+  try {
+    const hospitalId = req.userId;
+
+    const result = await pool.query(
+      `SELECT b.*, u.name as donor_name, u.blood_group as donor_group,
+              s.start_time, s.end_time, r.blood_group as requested_group
+       FROM bookings b
+       JOIN users u ON b.user_id = u.id
+       JOIN donation_slots s ON b.slot_id = s.id
+       JOIN blood_requests r ON s.request_id = r.id
+       WHERE r.user_id = $1 AND b.status = 'confirmed'
+       ORDER BY s.start_time ASC`,
+      [hospitalId]
+    );
+
+    res.status(200).json({
+      success: true,
+      data: { bookings: result.rows }
+    });
+  } catch (error) {
+    console.error('Get pending verifications error:', error.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};

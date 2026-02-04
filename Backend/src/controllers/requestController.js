@@ -2,6 +2,7 @@ import pool from '../config/db.js';
 import { setCache, getCache, deleteCache } from '../config/redis.js';
 import { calculateDistance, getCompatibleDonors } from '../utils/compatibility.js';
 import { sendEmail } from '../utils/emailService.js';
+import { broadcastEvent, emitToUser } from '../socket.js';
 
 // @desc    Create new blood request
 // @route   POST /api/requests
@@ -77,51 +78,67 @@ export const createRequest = async (req, res) => {
     await deleteCache(`requests:blood_group:${blood_group}`);
     await deleteCache(`requests:city:${city.toLowerCase()}`);
 
-    // 4. Trigger Matching & Notifications (Async)
-    try {
-      const compatibleTypes = getCompatibleDonors(blood_group);
+      // 4. Trigger Matching & Notifications (Async)
+      try {
+        const compatibleTypes = getCompatibleDonors(blood_group);
 
-      // Find eligible donors nearby (PostgreSQL query)
-      const matchedDonors = await pool.query(
-        `SELECT id, name, email, latitude, longitude
-         FROM users
-         WHERE role = 'donor' AND is_donor = true
-         AND blood_group = ANY($1)
-         AND id != $2`,
-        [compatibleTypes, userId]
-      );
-
-      // Filter by distance (10km) if location is available
-      const nearbyDonors = matchedDonors.rows.filter(donor => {
-        if (!latitude || !longitude || !donor.latitude || !donor.longitude) return true; // Notify all if location missing
-        const distance = calculateDistance(latitude, longitude, donor.latitude, donor.longitude);
-        return distance <= 10;
-      });
-
-      // Create notifications and send Emails
-      for (const donor of nearbyDonors) {
-        // 1. In-app notification
-        await pool.query(
-          `INSERT INTO notifications (user_id, title, message, type)
-           VALUES ($1, $2, $3, $4)`,
-          [
-            donor.id,
-            `URGENT: ${blood_group} Needed!`,
-            `${hospital_name} needs ${units_needed} units of ${blood_group}. Urgency: ${urgency.toUpperCase()}`,
-            'sos_alert'
-          ]
+        // Find eligible donors nearby (PostgreSQL query)
+        const matchedDonors = await pool.query(
+          `SELECT id, name, email, latitude, longitude
+           FROM users
+           WHERE role = 'donor' AND is_donor = true
+           AND blood_group = ANY($1)
+           AND id != $2`,
+          [compatibleTypes, userId]
         );
 
-        // 2. Email alert
-        const emailSubject = `🚨 URGENT: Blood Needed at ${hospital_name}`;
-        const emailText = `Hello ${donor.name},\n\nA critical blood request has been raised near you. ${hospital_name} needs ${units_needed} units of ${blood_group} blood. Since you are a compatible donor, your help could save a life!\n\nHospital: ${hospital_name}\nAddress: ${hospital_address}\nUrgency: ${urgency.toUpperCase()}\n\nPlease check the app to book a donation slot.`;
+        // Filter by distance (10km) if location is available
+        const nearbyDonors = matchedDonors.rows.filter(donor => {
+          if (!latitude || !longitude || !donor.latitude || !donor.longitude) return true;
+          const distance = calculateDistance(latitude, longitude, donor.latitude, donor.longitude);
+          return distance <= 10;
+        });
 
-        // Send email (we don't await so it doesn't slow down the response)
-        sendEmail(donor.email, emailSubject, emailText);
+        // Create notifications and send Emails
+        for (const donor of nearbyDonors) {
+          await pool.query(
+            `INSERT INTO notifications (user_id, title, message, type)
+             VALUES ($1, $2, $3, $4)`,
+            [
+              donor.id,
+              `URGENT: ${blood_group} Needed!`,
+              `${hospital_name} needs ${units_needed} units of ${blood_group}. Urgency: ${urgency.toUpperCase()}`,
+              'sos_alert'
+            ]
+          );
+
+          const emailSubject = `🚨 URGENT: Blood Needed at ${hospital_name}`;
+          const emailText = `Hello ${donor.name},\n\nA critical blood request has been raised near you. ${hospital_name} needs ${units_needed} units of ${blood_group} blood. Since you are a compatible donor, your help could save a life!\n\nHospital: ${hospital_name}\nAddress: ${hospital_address}\nUrgency: ${urgency.toUpperCase()}\n\nPlease check the app to book a donation slot.`;
+
+          sendEmail(donor.email, emailSubject, emailText);
+        }
+
+        // 5. Real-time Socket Broadcasts
+        broadcastEvent('new_sos_request', {
+          id: request.id,
+          blood_group: request.blood_group,
+          hospital_name: request.hospital_name,
+          city: request.city,
+          urgency: request.urgency
+        });
+
+        // 6. Direct alert to nearby matched donors
+        for (const donor of nearbyDonors) {
+          emitToUser(donor.id, 'emergency_alert', {
+            title: `URGENT: ${blood_group} Needed!`,
+            message: `${hospital_name} needs units of ${blood_group}. Urgency: ${request.urgency.toUpperCase()}`,
+            urgency: request.urgency,
+            requestId: request.id
+          });
+        }
+      } catch (matchError) {
+        console.error('Matching/Notification error:', matchError.message);
       }
-    } catch (matchError) {
-      console.error('Matching/Notification error:', matchError.message);
-    }
 
     res.status(201).json({
       success: true,

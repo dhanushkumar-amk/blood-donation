@@ -1,4 +1,5 @@
 import pool from '../config/db.js';
+import { emitToUser } from '../socket.js';
 
 // @desc    Verify a donor's booking and award rewards
 // @route   POST /api/donations/verify
@@ -68,6 +69,19 @@ export const verifyDonation = async (req, res) => {
     );
 
     await client.query('COMMIT');
+
+    // 6. Notify donor via Socket.io
+    emitToUser(booking.user_id, 'donation_verified', {
+      message: 'Your blood donation has been verified. Thank you for saving a life!',
+      reward_points: 50,
+      blood_group: booking.blood_group
+    });
+
+    // Notify hospital (the current user) about stock update for UI consistency
+    emitToUser(hospitalId, 'stock_updated', {
+      blood_group: booking.blood_group,
+      increment: 1
+    });
 
     res.status(200).json({
       success: true,

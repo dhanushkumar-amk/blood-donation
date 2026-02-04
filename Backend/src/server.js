@@ -4,6 +4,8 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { connectDB, initDB } from './config/db.js';
 import { connectRedis } from './config/redis.js';
+import { createServer } from 'http';
+import { initSocket } from './socket.js';
 import authRoutes from './routes/authRoutes.js';
 import requestRoutes from './routes/requestRoutes.js';
 import donorRoutes from './routes/donorRoutes.js';
@@ -28,6 +30,9 @@ app.use(cors({
 }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+const httpServer = createServer(app);
+initSocket(httpServer);
 
 // Routes
 app.get('/', (req, res) => {
@@ -83,8 +88,8 @@ const startServer = async () => {
     await connectRedis();
 
 
-    // Start Express server
-    app.listen(PORT, () => {
+    // Start HTTP server instead of express app
+    httpServer.listen(PORT, () => {
       console.log(`✅ Server running on http://localhost:${PORT}`);
       console.log(`🌍 Environment: ${process.env.NODE_ENV}`);
       console.log(`🔗 Client URL: ${process.env.CLIENT_URL}`);

@@ -21,6 +21,7 @@ export const AuthProvider = ({ children }) => {
       const res = await api.get('/auth/profile');
       setUser(res.data.data.user);
     } catch (err) {
+      console.warn('Failed to load user profile');
       localStorage.removeItem('token');
       setUser(null);
     } finally {
@@ -48,7 +49,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, isAuthenticated: !!user }}>
+    <AuthContext.Provider value={{ user, setUser, loading, login, register, logout, isAuthenticated: !!user }}>
       {children}
     </AuthContext.Provider>
   );

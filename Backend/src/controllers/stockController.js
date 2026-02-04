@@ -1,5 +1,6 @@
 import pool from '../config/db.js';
 import { setCache, getCache, deleteCache } from '../config/redis.js';
+import { emitToUser } from '../socket.js';
 
 // @desc    Get blood stock for a hospital
 // @route   GET /api/stock
@@ -67,6 +68,13 @@ export const updateStock = async (req, res) => {
     );
 
     await deleteCache(`stock:hospital:${hospitalId}`);
+
+    // Emit real-time update to the hospital
+    emitToUser(hospitalId, 'stock_updated', {
+      blood_group: result.rows[0].blood_group,
+      current_units: result.rows[0].current_units,
+      min_threshold: result.rows[0].min_threshold
+    });
 
     res.status(200).json({
       success: true,
