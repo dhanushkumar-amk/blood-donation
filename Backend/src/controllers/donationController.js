@@ -1,73 +1,89 @@
 import pool from '../config/db.js';
 
-// @desc    Confirm a successful donation
-// @route   POST /api/donations/confirm
-// @access  Private (Only request owner)
-export const confirmDonation = async (req, res) => {
+// @desc    Verify a donor's booking and award rewards
+// @route   POST /api/donations/verify
+// @access  Private (Hospital Only)
+export const verifyDonation = async (req, res) => {
   const client = await pool.connect();
   try {
-    const { request_id, donor_id, units_donated, hospital_name } = req.body;
-    const requesterId = req.userId;
+    const { booking_id } = req.body;
+    const hospitalId = req.userId; // Hospital is the one logged in
 
-    if (!request_id || !donor_id || !units_donated) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please provide request_id, donor_id, and units_donated'
-      });
-    }
-
-    // Start transaction
     await client.query('BEGIN');
 
-    // 1. Verify ownership of the request
-    const requestCheck = await pool.query(
-      'SELECT * FROM blood_requests WHERE id = $1 AND user_id = $2',
-      [request_id, requesterId]
+    // 1. Get booking details and ensure it belongs to the hospital's request
+    const bookingResult = await client.query(
+      `SELECT b.*, s.request_id, r.blood_group, r.user_id as requested_by
+       FROM bookings b
+       JOIN donation_slots s ON b.slot_id = s.id
+       JOIN blood_requests r ON s.request_id = r.id
+       WHERE b.id = $1`,
+      [booking_id]
     );
 
-    if (requestCheck.rows.length === 0) {
-      await client.query('ROLLBACK');
-      return res.status(403).json({
-        success: false,
-        message: 'Not authorized to confirm donation for this request'
-      });
+    if (bookingResult.rows.length === 0) {
+       await client.query('ROLLBACK');
+       return res.status(404).json({ success: false, message: 'Booking not found' });
     }
 
-    // 2. Insert into donations table
-    const donationResult = await client.query(
-      `INSERT INTO donations (donor_id, request_id, donation_date, units_donated, hospital_name, status)
-       VALUES ($1, $2, CURRENT_DATE, $3, $4, 'completed')
-       RETURNING *`,
-      [donor_id, request_id, units_donated, hospital_name || requestCheck.rows[0].hospital_name]
-    );
+    const booking = bookingResult.rows[0];
 
-    // 3. Update the volunteer status to 'completed'
+    // Security Check: Only the hospital that created the request can verify it
+    if (booking.requested_by !== hospitalId) {
+       await client.query('ROLLBACK');
+       return res.status(403).json({ success: false, message: 'Not authorized to verify this booking' });
+    }
+
+    if (booking.status === 'completed') {
+       await client.query('ROLLBACK');
+       return res.status(400).json({ success: false, message: 'This donation is already verified' });
+    }
+
+    // 2. Mark booking as completed
     await client.query(
-      "UPDATE volunteers SET status = 'donated' WHERE user_id = $1 AND request_id = $2",
-      [donor_id, request_id]
+      "UPDATE bookings SET status = 'completed' WHERE id = $1",
+      [booking_id]
     );
 
-    // 4. Update the blood request status if fulfilled (optional logic)
-    // For now, we just keep it simple.
+    // 3. Award reward points to donor (50 points)
+    await client.query(
+      'UPDATE users SET reward_points = COALESCE(reward_points, 0) + 50 WHERE id = $1',
+      [booking.user_id]
+    );
+
+    // 4. Update hospital blood stock (+1 unit)
+    await client.query(
+      `INSERT INTO blood_stock (hospital_id, blood_group, current_units)
+       VALUES ($1, $2, 1)
+       ON CONFLICT (hospital_id, blood_group)
+       DO UPDATE SET current_units = blood_stock.current_units + 1`,
+      [hospitalId, booking.blood_group]
+    );
+
+    // 5. Log into donations table for history
+    await client.query(
+      `INSERT INTO donations (donor_id, request_id, donation_date, units_donated, status)
+       VALUES ($1, $2, CURRENT_DATE, 1, 'completed')`,
+      [booking.user_id, booking.request_id]
+    );
 
     await client.query('COMMIT');
 
-    res.status(201).json({
+    res.status(200).json({
       success: true,
-      message: 'Donation confirmed successfully! Thank you for the update.',
+      message: 'Donation verified! Donor rewarded with 50 points and stock updated.',
       data: {
-        donation: donationResult.rows[0]
+        donor_id: booking.user_id,
+        blood_group: booking.blood_group,
+        reward_added: 50
       }
     });
   } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Confirm donation error:', error.message);
-    res.status(500).json({
-      success: false,
-      message: 'Server error. Please try again later.'
-    });
+    if (client) await client.query('ROLLBACK');
+    console.error('Verify donation error:', error.message);
+    res.status(500).json({ success: false, message: 'Server error' });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 };
 
@@ -96,9 +112,6 @@ export const getMyDonationHistory = async (req, res) => {
     });
   } catch (error) {
     console.error('Get donation history error:', error.message);
-    res.status(500).json({
-      success: false,
-      message: 'Server error. Please try again later.'
-    });
+    res.status(500).json({ success: false, message: 'Server error' });
   }
 };

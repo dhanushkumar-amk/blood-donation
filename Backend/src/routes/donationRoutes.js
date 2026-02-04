@@ -1,16 +1,16 @@
 import express from 'express';
-import { confirmDonation, getMyDonationHistory } from '../controllers/donationController.js';
-import { protect } from '../middlewares/authMiddleware.js';
+import { verifyDonation, getMyDonationHistory } from '../controllers/donationController.js';
+import { protect, authorize } from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
 
 // All donation routes require authentication
 router.use(protect);
 
-// Confirm a donation (Requester confirms that donor actually donated)
-router.post('/confirm', confirmDonation);
+// Hospital verifies that a donor has completed their scheduled donation
+router.post('/verify', authorize('hospital', 'admin'), verifyDonation);
 
-// Get my personal donation history (I donated to others)
+// Donor views their own donation history
 router.get('/my-history', getMyDonationHistory);
 
 export default router;

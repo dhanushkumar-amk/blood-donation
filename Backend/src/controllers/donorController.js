@@ -1,19 +1,20 @@
 import pool from '../config/db.js';
 import { getCache, setCache } from '../config/redis.js';
+import { calculateDistance } from '../utils/compatibility.js';
 
-// @desc    Search for donors by city and blood group
+// @desc    Search for donors by city, blood group & location
 // @route   GET /api/donors
 // @access  Public
 export const searchDonors = async (req, res) => {
   try {
-    const { blood_group, city, state, page, limit } = req.query;
+    const { blood_group, city, state, lat, lon, page, limit } = req.query;
 
     const pageNum = parseInt(page) || 1;
     const limitNum = parseInt(limit) || 10;
     const offset = (pageNum - 1) * limitNum;
 
     // Use a cache key based on search parameters
-    const cacheKey = `donors:${blood_group || 'any'}:${city || 'any'}:${state || 'any'}:p${pageNum}`;
+    const cacheKey = `donors:${blood_group || 'any'}:${city || 'any'}:${lat || '0'}:${lon || '0'}:p${pageNum}`;
     const cachedData = await getCache(cacheKey);
 
     if (cachedData) {
@@ -24,77 +25,66 @@ export const searchDonors = async (req, res) => {
       });
     }
 
-    // Base query: Only select users who have marked themselves as donors
-    // We don't return passwords or confidential info
-    let queryStr = `
-      FROM users
-      WHERE is_donor = true
-    `;
+    let queryStr = `FROM users WHERE is_donor = true AND role = 'donor'`;
     const queryParams = [];
     let paramCount = 1;
 
-    // Filter by blood group (case-insensitive and handling '+' sign)
     if (blood_group) {
-      const searchGroup = blood_group.replace(' ', '+');
       queryStr += ` AND UPPER(blood_group) = UPPER($${paramCount})`;
-      queryParams.push(searchGroup);
+      queryParams.push(blood_group.replace(' ', '+'));
       paramCount++;
     }
 
-    // Filter by city
     if (city) {
       queryStr += ` AND LOWER(city) = LOWER($${paramCount})`;
       queryParams.push(city);
       paramCount++;
     }
 
-    // Filter by state
-    if (state) {
-      queryStr += ` AND LOWER(state) = LOWER($${paramCount})`;
-      queryParams.push(state);
-      paramCount++;
-    }
-
-    // Get total count for pagination
+    // Get total count
     const countResult = await pool.query(`SELECT COUNT(*) ${queryStr}`, queryParams);
     const totalDonors = parseInt(countResult.rows[0].count);
 
-    // Get detailed data
+    // Get donor data
     const dataQuery = `
-      SELECT id, name, email, phone, blood_group, city, state, is_donor, created_at
+      SELECT id, name, blood_group, city, state, latitude, longitude, created_at
       ${queryStr}
       ORDER BY created_at DESC
       LIMIT $${paramCount} OFFSET $${paramCount + 1}
     `;
 
-    // Add pagination params
-    queryParams.push(limitNum, offset);
+    const result = await pool.query(dataQuery, [...queryParams, limitNum, offset]);
 
-    const result = await pool.query(dataQuery, queryParams);
+    let donors = result.rows;
+
+    // If coordinates provided, calculate distance and sort
+    if (lat && lon) {
+      const userLat = parseFloat(lat);
+      const userLon = parseFloat(lon);
+
+      donors = donors.map(donor => ({
+        ...donor,
+        distance_km: calculateDistance(userLat, userLon, parseFloat(donor.latitude), parseFloat(donor.longitude))
+      })).sort((a, b) => a.distance_km - b.distance_km);
+    }
 
     const responseData = {
-      donors: result.rows,
+      donors,
       pagination: {
         totalDonors,
         totalPages: Math.ceil(totalDonors / limitNum),
-        currentPage: pageNum,
-        limit: limitNum
+        currentPage: pageNum
       }
     };
 
-    // Cache results for 5 minutes
     await setCache(cacheKey, responseData, 300);
 
     res.status(200).json({
       success: true,
-      cached: false,
       data: responseData
     });
   } catch (error) {
     console.error('Search donors error:', error.message);
-    res.status(500).json({
-      success: false,
-      message: 'Server error. Please try again later.'
-    });
+    res.status(500).json({ success: false, message: 'Server error' });
   }
 };
