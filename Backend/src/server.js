@@ -6,6 +6,8 @@ import { connectDB, initDB } from './config/db.js';
 import { connectRedis } from './config/redis.js';
 import authRoutes from './routes/authRoutes.js';
 import requestRoutes from './routes/requestRoutes.js';
+import donorRoutes from './routes/donorRoutes.js';
+import volunteerRoutes from './routes/volunteerRoutes.js';
 
 
 
@@ -44,6 +46,8 @@ app.get('/health', (req, res) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/requests', requestRoutes);
+app.use('/api/donors', donorRoutes);
+app.use('/api/volunteers', volunteerRoutes);
 
 
 // Error handling middleware

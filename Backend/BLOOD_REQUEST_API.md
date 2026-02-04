@@ -470,28 +470,95 @@ So critical requests always appear first!
 
 ---
 
+## 🔍 Donor Search API (NEW)
+
+### 1. Search Donors
+**GET** `http://localhost:5001/api/donors`
+
+**Query Parameters (all optional):**
+```
+?blood_group=O+
+&city=Chennai
+&state=Tamil Nadu
+&page=1
+&limit=10
+```
+
+**Example:**
+```
+GET http://localhost:5001/api/donors?blood_group=O+&city=Chennai
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "cached": false,
+  "data": {
+    "donors": [
+      {
+        "id": 1,
+        "name": "John Doe",
+        "email": "john@example.com",
+        "phone": "9876543210",
+        "blood_group": "O+",
+        "city": "Chennai",
+        "state": "Tamil Nadu",
+        "is_donor": true,
+        "created_at": "2024-02-04T10:30:00.000Z"
+      }
+    ],
+    "pagination": {
+      "totalDonors": 1,
+      "totalPages": 1,
+      "currentPage": 1,
+      "limit": 10
+    }
+  }
+}
+```
+
+---
+
+## 🤝 Volunteering API (NEW)
+
+This allows donors to say "I want to help" for a specific blood request.
+
+### 1. Express Interest
+**POST** `http://localhost:5001/api/volunteers/express-interest`
+
+**Headers:**
+```
+Authorization: Bearer DONOR_TOKEN
+Content-Type: application/json
+```
+
+**Body:**
+```json
+{
+  "request_id": 2,
+  "message": "I can reach the hospital by 6 PM today."
+}
+```
+
+---
+
+### 2. View Volunteers (For Request Owner)
+If you posted a request, use this to see who wants to help you.
+
+**GET** `http://localhost:5001/api/volunteers/request/:requestId`
+
+**Headers:**
+```
+Authorization: Bearer REQUESTER_TOKEN
+```
+
+---
+
 ## 🎉 What You Have Now
+✅ **Complete CRUD**
+✅ **Donor Discovery**
+✅ **Volunteering Logic (Say "I want to help")**
+✅ **Redis Caching**
 
-✅ **Complete CRUD** - Create, Read, Update, Delete
-✅ **Smart Filtering** - By blood group, city, urgency
-✅ **Pagination** - Handle large datasets
-✅ **Caching** - Fast responses with Redis
-✅ **Validation** - Zod schemas prevent bad data
-✅ **Security** - Protected routes & ownership checks
-✅ **Sorting** - Critical requests first
-
----
-
-## 🚀 Next Features to Build
-
-1. **Donor Search** - Find donors by blood group & location
-2. **Notifications** - Alert donors of urgent requests
-3. **Donation History** - Track who donated to whom
-4. **Dashboard** - Statistics & analytics
-5. **Real-time Updates** - Socket.io for live notifications
-
----
-
-**Your Blood Donation App is now fully functional!** 🎯
-
-Recipients can post requests, donors can find matching requests, and everyone can filter by their needs!
+Your application is now a complete ecosystem! 🎯

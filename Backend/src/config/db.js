@@ -115,6 +115,19 @@ export const initDB = async () => {
       )
     `);
 
+    // Create volunteers table to track interest
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS volunteers (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        request_id INTEGER REFERENCES blood_requests(id) ON DELETE CASCADE,
+        message TEXT,
+        status VARCHAR(20) DEFAULT 'interested',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, request_id)
+      )
+    `);
+
     console.log('✅ Database tables initialized successfully');
     client.release();
   } catch (error) {
