@@ -32,11 +32,10 @@ const Dashboard = () => {
           ...data
         }, ...prev]);
 
-        // Play subtle sound if possible
         try {
           const audio = new Audio('/alert.mp3');
           audio.play().catch(() => {});
-        } catch (err) {
+        } catch (e) {
           console.warn('Audio play blocked');
         }
       });
@@ -194,6 +193,7 @@ const NavItem = ({ icon: Icon, label, active, onClick }) => (
 );
 
 const DonorContent = ({ activeTab }) => {
+  const { user } = useAuth();
   const [requests, setRequests] = useState([]);
   const [history, setHistory] = useState([]);
   const [bookings, setBookings] = useState([]);
@@ -256,7 +256,7 @@ const DonorContent = ({ activeTab }) => {
           <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between">
             <div>
               <p className="text-gray-400 text-sm font-medium">Impact Points</p>
-              <h3 className="text-3xl font-bold text-gray-900">250</h3>
+              <h3 className="text-3xl font-bold text-gray-900">{user?.reward_points || 0}</h3>
             </div>
             <div className="bg-emerald-50 p-3 rounded-xl text-emerald-600"><Heart className="fill-current" /></div>
           </div>
@@ -461,8 +461,8 @@ const HospitalContent = ({ activeTab, socket }) => {
     try {
       const res = await api.get('/requests/my');
       setRequests(res.data.data.requests);
-    } catch (err) {
-      console.error(err);
+    } catch (e) {
+      console.error(e);
     } finally {
       setLoading(false);
     }
@@ -686,7 +686,11 @@ const StockDashboard = ({ socket }) => {
           const currentStock = Array.isArray(prev) ? prev : [];
           return currentStock.map(item =>
             item.blood_group === data.blood_group
-              ? { ...item, current_units: data.current_units || item.current_units }
+              ? {
+                  ...item,
+                  current_units: data.current_units !== undefined ? data.current_units : item.current_units,
+                  min_threshold: data.min_threshold !== undefined ? data.min_threshold : item.min_threshold
+                }
               : item
           );
         });
@@ -716,24 +720,15 @@ const StockDashboard = ({ socket }) => {
 
   return (
     <div className="space-y-10">
-      <div className="flex justify-between items-center bg-white p-6 rounded-xl border border-gray-100 shadow-sm">
+      <div className="flex justify-between items-end">
         <div>
-          <h2 className="text-3xl font-black text-gray-900 tracking-tight">Blood Inventory</h2>
-          <p className="text-gray-500 font-medium mt-1">Medical Resource Management <span className="mx-2">•</span> <span className="text-emerald-600 font-bold">Live Status</span></p>
+          <h2 className="text-2xl font-bold text-gray-900">Blood Inventory</h2>
+          <p className="text-gray-500 text-sm">Monitor and manage real-time blood stock levels</p>
         </div>
-        <div className="flex items-center gap-6 px-6 py-3 bg-emerald-50 rounded-lg border border-emerald-100">
-           <div className="text-right">
-             <div className="flex items-center gap-2 justify-end mb-0.5">
-               <span className="relative flex h-2 w-2">
-                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-               </span>
-               <p className="text-[10px] font-black text-emerald-700 uppercase tracking-widest">Connected</p>
-             </div>
-             <p className="text-xs text-emerald-900/60 font-bold">Refreshed: {lastUpdated?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
-           </div>
-           <Activity className="text-emerald-600" size={24} />
-        </div>
+        <p className="text-xs text-emerald-600 font-bold bg-emerald-50 px-3 py-1 rounded-full border border-emerald-100 flex items-center gap-2">
+          <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
+          Live Stock
+        </p>
       </div>
 
       {loading ? (
@@ -743,106 +738,52 @@ const StockDashboard = ({ socket }) => {
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {stock.map(item => {
             const units = item.current_units || 0;
-            const isLow = units < 15;
+            const isLow = units < 10;
             const updated = justUpdated === item.blood_group;
 
             return (
               <div
                 key={item.blood_group}
-                className={`group relative overflow-hidden bg-white rounded-2xl border-2 transition-all duration-300 hover:shadow-xl hover:-translate-y-1 ${
-                  updated ? 'border-emerald-500 shadow-emerald-500/10' :
-                  isLow ? 'border-emerald-400 bg-emerald-50/10' : 'border-gray-50 hover:border-emerald-200 shadow-sm'
+                className={`bg-white p-5 rounded-2xl border transition-all ${
+                  updated ? 'border-emerald-500 bg-emerald-50/30' : 'border-gray-100'
                 }`}
               >
-                {/* Status Bar - Pure Emerald Theme */}
-                <div className={`absolute top-0 left-0 right-0 h-1.5 ${
-                  isLow ? 'bg-emerald-400 opacity-60' : 'bg-emerald-600'
-                }`} />
-
-                <div className="p-6">
-                  <div className="flex justify-between items-start mb-6">
-                    <div className="relative">
-                      <div className={`w-14 h-14 rounded-xl flex items-center justify-center font-black text-2xl shadow-lg transform transition-transform group-hover:scale-110 ${
-                        isLow ? 'bg-emerald-500 text-white shadow-emerald-100' :
-                        'bg-emerald-700 text-white shadow-emerald-200'
-                      }`}>
-                        {item.blood_group}
-                      </div>
-                      {updated && (
-                        <div className="absolute -top-2 -right-2 w-5 h-5 bg-white border-2 border-emerald-500 rounded-full flex items-center justify-center animate-bounce">
-                          <CheckCircle size={12} className="text-emerald-500" />
-                        </div>
-                      )}
-                    </div>
-
-                    <button
-                      onClick={() => {
-                        setEditingGroup(item.blood_group);
-                        setNewUnits(units);
-                      }}
-                      className="p-2.5 bg-gray-50 hover:bg-emerald-700 rounded-lg text-gray-400 hover:text-white transition-all transform active:scale-95 shadow-sm"
-                    >
-                      <Edit3 size={16} />
-                    </button>
+                <div className="flex justify-between items-center mb-4">
+                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-xl ${
+                    isLow ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-600 text-white'
+                  }`}>
+                    {item.blood_group}
                   </div>
+                  <button
+                    onClick={() => {
+                      setEditingGroup(item.blood_group);
+                      setNewUnits(units);
+                    }}
+                    className="p-2 text-gray-400 hover:text-emerald-600 transition-colors"
+                  >
+                    <Edit3 size={18} />
+                  </button>
+                </div>
 
-                  <div className="space-y-4">
-                    <div>
-                      <div className="flex justify-between items-baseline mb-1.5">
-                        <span className="text-[11px] font-black text-gray-400 uppercase tracking-wider">Volume Available</span>
-                        <div className="flex items-baseline gap-1">
-                          <span className={`text-2xl font-black ${
-                            isLow ? 'text-emerald-600' : 'text-emerald-900'
-                          }`}>
-                            {units}
-                          </span>
-                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-tighter">Units</span>
-                        </div>
-                      </div>
-
-                      <div className="h-3 bg-gray-100 rounded-full p-0.5 overflow-hidden border border-gray-50">
-                        <div
-                          className={`h-full rounded-full transition-all duration-1000 ease-out ${
-                            isLow ? 'bg-emerald-400' : 'bg-emerald-600'
-                          }`}
-                          style={{ width: `${Math.min((units / 50) * 100, 100)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-gray-50">
-                      {isLow ? (
-                        <div className="flex items-center gap-2 px-2.5 py-1 bg-emerald-50 rounded-full text-emerald-700 border border-emerald-100">
-                           <Activity size={14} className="animate-pulse" />
-                           <span className="text-[10px] font-black uppercase tracking-tight italic">Low Volume</span>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-2 px-2.5 py-1 bg-emerald-100/50 rounded-full text-emerald-800 border border-emerald-200">
-                          <CheckCircle size={14} />
-                          <span className="text-[10px] font-black uppercase tracking-tight">Stock Healthy</span>
-                        </div>
-                      )}
-
-                      <div className="flex -space-x-1.5">
-                        {[1, 2, 3].map(i => (
-                          <div key={i} className="w-5 h-5 rounded-full border-2 border-white bg-emerald-100 shadow-sm" />
-                        ))}
-                      </div>
-                    </div>
+                <div className="space-y-1">
+                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Current Stock</p>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-3xl font-black text-gray-900">{units}</span>
+                    <span className="text-xs font-bold text-gray-400">Units</span>
                   </div>
                 </div>
 
-                {updated && (
-                  <div className="absolute inset-0 bg-emerald-500/10 backdrop-blur-[1px] flex items-center justify-center pointer-events-none transition-opacity duration-500">
-                    <div className="bg-white px-4 py-2 rounded-full shadow-lg border border-emerald-100 flex items-center gap-2 transform -translate-y-4 animate-in slide-in-from-bottom duration-300">
-                      <TrendingUp size={14} className="text-emerald-600" />
-                      <span className="text-[10px] font-black text-emerald-700 uppercase tracking-widest">Inventory Refreshed</span>
-                    </div>
-                  </div>
-                )}
+                <div className="mt-4 pt-4 border-t border-gray-50 flex items-center justify-between">
+                  {isLow ? (
+                    <span className="text-[10px] font-black text-emerald-600 uppercase bg-emerald-50 px-2 py-1 rounded">Low Stock</span>
+                  ) : (
+                    <span className="text-[10px] font-black text-gray-500 uppercase bg-gray-50 px-2 py-1 rounded">Healthy</span>
+                  )}
+                  {updated && <span className="text-[10px] font-bold text-emerald-600 animate-pulse">Just Updated</span>}
+                </div>
               </div>
             );
           })}

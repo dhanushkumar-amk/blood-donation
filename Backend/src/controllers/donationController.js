@@ -70,7 +70,13 @@ export const verifyDonation = async (req, res) => {
 
     await client.query('COMMIT');
 
-    // 6. Notify donor via Socket.io
+    // Fetch updated stock for this group to send to UI
+    const stockResult = await client.query(
+      'SELECT current_units FROM blood_stock WHERE hospital_id = $1 AND blood_group = $2',
+      [hospitalId, booking.blood_group]
+    );
+
+    // Notify donor via Socket.io
     emitToUser(booking.user_id, 'donation_verified', {
       message: 'Your blood donation has been verified. Thank you for saving a life!',
       reward_points: 50,
@@ -80,7 +86,7 @@ export const verifyDonation = async (req, res) => {
     // Notify hospital (the current user) about stock update for UI consistency
     emitToUser(hospitalId, 'stock_updated', {
       blood_group: booking.blood_group,
-      increment: 1
+      current_units: stockResult.rows[0]?.current_units || 0
     });
 
     res.status(200).json({

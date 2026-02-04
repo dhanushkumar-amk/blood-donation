@@ -8,18 +8,6 @@ import { emitToUser } from '../socket.js';
 export const getStock = async (req, res) => {
   try {
     const hospitalId = req.userId;
-    const cacheKey = `stock:hospital:${hospitalId}`;
-
-    // Try cache
-    const cachedStock = await getCache(cacheKey);
-    if (cachedStock) {
-      return res.status(200).json({
-        success: true,
-        data: { stock: cachedStock },
-        cached: true
-      });
-    }
-
     const result = await pool.query(
       'SELECT * FROM blood_stock WHERE hospital_id = $1 ORDER BY blood_group',
       [hospitalId]
@@ -31,7 +19,6 @@ export const getStock = async (req, res) => {
     }
 
     const stock = result.rows;
-    await setCache(cacheKey, stock, 600); // 10 mins
 
     res.status(200).json({
       success: true,
@@ -67,7 +54,7 @@ export const updateStock = async (req, res) => {
       [hospitalId, blood_group.toUpperCase(), current_units || 0, min_threshold || 10]
     );
 
-    await deleteCache(`stock:hospital:${hospitalId}`);
+    // await deleteCache(`stock:hospital:${hospitalId}`);
 
     // Emit real-time update to the hospital
     emitToUser(hospitalId, 'stock_updated', {

@@ -1,0 +1,105 @@
+[dotenv@17.2.3] injecting env (11) from .env -- tip: ­ƒöÉ encrypt with Dotenvx: https://dotenvx.com
+--- USERS ---
+(node:24808) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[
+  {
+    "id": 1,
+    "name": "dhanushkumaramk",
+    "email": "test@gmail.com",
+    "role": "donor"
+  },
+  {
+    "id": 2,
+    "name": "dhanushkumaramk",
+    "email": "test1@gmail.com",
+    "role": "donor"
+  },
+  {
+    "id": 3,
+    "name": "Dhanushkumar",
+    "email": "dhanushkumaramk@gmail.com",
+    "role": "donor"
+  },
+  {
+    "id": 4,
+    "name": "25mit004",
+    "email": "25mit004@hicas.ac.in",
+    "role": "hospital"
+  }
+]
+
+--- BLOOD STOCK ---
+[
+  {
+    "id": 2,
+    "hospital_id": 4,
+    "blood_group": "A-",
+    "current_units": 0,
+    "min_threshold": 10,
+    "updated_at": "2026-02-04T10:30:07.229Z"
+  },
+  {
+    "id": 3,
+    "hospital_id": 4,
+    "blood_group": "B+",
+    "current_units": 0,
+    "min_threshold": 10,
+    "updated_at": "2026-02-04T10:30:07.494Z"
+  },
+  {
+    "id": 4,
+    "hospital_id": 4,
+    "blood_group": "B-",
+    "current_units": 0,
+    "min_threshold": 10,
+    "updated_at": "2026-02-04T10:30:07.694Z"
+  },
+  {
+    "id": 5,
+    "hospital_id": 4,
+    "blood_group": "AB+",
+    "current_units": 0,
+    "min_threshold": 10,
+    "updated_at": "2026-02-04T10:30:07.894Z"
+  },
+  {
+    "id": 6,
+    "hospital_id": 4,
+    "blood_group": "AB-",
+    "current_units": 0,
+    "min_threshold": 10,
+    "updated_at": "2026-02-04T10:30:08.104Z"
+  },
+  {
+    "id": 7,
+    "hospital_id": 4,
+    "blood_group": "O+",
+    "current_units": 0,
+    "min_threshold": 10,
+    "updated_at": "2026-02-04T10:30:08.304Z"
+  },
+  {
+    "id": 8,
+    "hospital_id": 4,
+    "blood_group": "O-",
+    "current_units": 0,
+    "min_threshold": 10,
+    "updated_at": "2026-02-04T10:30:08.494Z"
+  },
+  {
+    "id": 1,
+    "hospital_id": 4,
+    "blood_group": "A+",
+    "current_units": 1,
+    "min_threshold": 10,
+    "updated_at": "2026-02-04T10:30:33.194Z"
+  }
+]
